@@ -1,0 +1,81 @@
+x-app: &app
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  image: kinoteka-app:latest
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-db-url: &db-url postgresql+psycopg2://${POSTGRES_USER:-kinoteka}:${POSTGRES_PASSWORD:-kinoteka}@db:5432/${POSTGRES_DB:-kinoteka}
+x-amqp-url: &amqp-url amqp://${RABBITMQ_USER:-kinoteka}:${RABBITMQ_PASSWORD:-kinoteka}@rabbitmq:5672/%2F
+
+x-jwt-env: &jwt-env
+  SECRET_KEY: ${SECRET_KEY:-change-me-in-production-please-use-long-random-string}
+  JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+
+services:
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["python", "bootstrap.py"]
+    environment:
+      DATABASE_URL: *db-url
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-1}
+    networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+
+  recommender:
+    <<: *app
+    command: ["python", "-m", "recommender.server"]
+    environment:
+      RECOMMENDER_PORT: "50051"
+      RECOMMENDER_WORKERS: ${RECOMMENDER_WORKERS:-10}
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import grpc; grpc.channel_ready_future(grpc.insecure_channel('127.0.0.1:50051')).result(timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  notifier:
+    <<: *app
+    command: ["uvicorn", "notifier.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    environment:
+      <<: *jwt-env
+      RABBITMQ_URL: *amqp-url
+      NOTIFIER_QUEUE: notifications
+    networks: [private, public]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    <<: *app
+    environment:
+      <<: *jwt-env
+      DATABASE_URL: *db-url
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      GUNICORN_BIND: 0.0.0.0:8000
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      RECOMMENDER_ADDR: recommender:50051
+      RECOMMENDER_TIMEOUT: ${RECOMMENDER_TIMEOUT:-3}
+      RABBITMQ_URL: *amqp-url
+    networks: [private, public]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      recommender: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      notifier: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s

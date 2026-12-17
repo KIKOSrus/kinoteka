@@ -1,0 +1,11 @@
+services:
+  db:
+    ports: ["5432:5432"]
+  rabbitmq:
+    ports: ["5672:5672"]
+  recommender:
+    ports: ["50051:50051"]
+  notifier:
+    ports: ["8001:8001"]
+  backend:
+    ports: ["8000:8000"]

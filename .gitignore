@@ -1,0 +1,9 @@
+venv/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+
+protos/*_pb2.py
+protos/*_pb2.pyi
+protos/*_pb2_grpc.py

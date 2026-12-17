@@ -1,0 +1,25 @@
+services:
+  smoke:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: kinoteka-app:latest
+    restart: "no"
+    profiles: [tools]
+    command: ["python", "smoke_test.py", "--base", "http://nginx", "--ws", "ws://nginx/ws"]
+    networks: [public]
+    depends_on:
+      nginx: { condition: service_healthy }
+
+  ws-client:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: kinoteka-app:latest
+    restart: "no"
+    profiles: [tools]
+    entrypoint: ["python", "ws_client.py", "--api", "http://nginx", "--ws", "ws://nginx/ws"]
+    command: ["alice", "alicepass"]
+    networks: [public]
+    depends_on:
+      nginx: { condition: service_healthy }

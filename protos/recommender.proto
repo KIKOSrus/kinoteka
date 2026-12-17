@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package kinoteka.recommender.v1;
+
+service Recommender {
+  // Персональные рекомендации по истории пользователя
+  // (библиотека, свои и сохранённые плейлисты).
+  rpc Recommend (RecommendRequest) returns (RecommendResponse);
+
+  // Фильмы, похожие на заданный (для карточки фильма).
+  rpc FindSimilar (SimilarRequest) returns (RecommendResponse);
+}
+
+// Краткое описание фильма — ровно то, что нужно алгоритму.
+message Movie {
+  int32 id = 1;
+  string title = 2;
+  repeated string genres = 3;
+  optional string director = 4;     // может быть не указан
+  optional int32 release_year = 5;  // может быть не указан
+  int32 popularity = 6;             // в скольких личных библиотеках есть фильм
+}
+
+// Откуда фильм попал в историю пользователя (влияет на вес).
+enum Source {
+  SOURCE_UNSPECIFIED = 0;
+  LIBRARY = 1;         // личная библиотека
+  OWN_PLAYLIST = 2;    // плейлист, созданный пользователем
+  SAVED_PLAYLIST = 3;  // чужой плейлист, сохранённый пользователем
+}
+
+message HistoryItem {
+  Movie movie = 1;
+  Source source = 2;
+}
+
+message RecommendRequest {
+  int32 user_id = 1;
+  repeated HistoryItem history = 2;
+  repeated Movie candidates = 3;  // каталог, из которого выбирать
+  int32 limit = 4;                // 0 — значение по умолчанию (5), максимум 50
+}
+
+message SimilarRequest {
+  Movie target = 1;
+  repeated Movie candidates = 2;
+  int32 limit = 3;
+}
+
+// По какому принципу построен ответ.
+enum Strategy {
+  STRATEGY_UNSPECIFIED = 0;
+  CONTENT_BASED = 1;  // по вкусам пользователя (жанры, режиссёры, годы)
+  POPULAR = 2;        // «холодный старт»: истории нет — самые популярные
+  SIMILAR = 3;        // похожие на конкретный фильм
+}
+
+message Recommendation {
+  int32 movie_id = 1;
+  string title = 2;
+  double score = 3;              // 0..1, чем больше — тем лучше
+  repeated string reasons = 4;   // человекочитаемые объяснения
+}
+
+message GenreWeight {
+  string name = 1;
+  double weight = 2;  // доля жанра во вкусах пользователя, 0..1
+}
+
+message RecommendResponse {
+  repeated Recommendation items = 1;
+  Strategy strategy = 2;
+  repeated GenreWeight top_genres = 3;  // профиль вкусов (только для Recommend)
+}

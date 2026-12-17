@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кинотека — уведомления</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --text:#1d1d1b; --muted:#6b6b66; --accent:#3b5bdb; --line:#e2e2dc; --ok:#2b8a3e; --bad:#c92a2a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --card:#21211f; --text:#ececea; --muted:#9a9a94; --accent:#7f9cf5; --line:#33332f; --ok:#69db7c; --bad:#ff8787; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:640px; margin:0 auto; padding:24px 16px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 20px; }
+  form, .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  input { flex:1 1 140px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); font:inherit; }
+  button { padding:8px 16px; border:0; border-radius:6px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  #status { margin-bottom:16px; color:var(--muted); }
+  #status.ok { color:var(--ok); } #status.bad { color:var(--bad); }
+  #list { display:flex; flex-direction:column; gap:10px; }
+  .card .t { font-weight:600; } .card .m { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Уведомления Кинотеки</h1>
+  <p class="sub">Браузерный клиент ЛР№4: вход через REST API, затем WebSocket <code>/ws</code>.</p>
+  <form id="login">
+    <input name="username" placeholder="логин" value="alice" required>
+    <input name="password" type="password" placeholder="пароль" value="alicepass" required>
+    <button>Подключиться</button>
+  </form>
+  <div id="status">Не подключено</div>
+  <div id="list"></div>
+</main>
+<script>
+  const statusEl = document.getElementById("status");
+  const list = document.getElementById("list");
+  let ws = null, creds = null, retry = 1000;
+
+  function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ""; }
+
+  function add(title, text, meta) {
+    const card = document.createElement("div");
+    card.className = "card";
+    for (const [cls, value] of [["t", title], ["", text], ["m", meta]]) {
+      const div = document.createElement("div");
+      if (cls) div.className = cls;
+      div.textContent = value;   // textContent — никакого HTML из сообщений
+      card.appendChild(div);
+    }
+    list.prepend(card);
+  }
+
+  async function login() {
+    const r = await fetch("/api/auth/login", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(creds)
+    });
+    if (!r.ok) throw new Error("вход не удался: " + r.status);
+    return (await r.json()).access_token;
+  }
+
+  async function start() {
+    let token;
+    try { token = await login(); }
+    catch (e) { setStatus("Ошибка: " + e.message, "bad"); return; }
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+    ws.onopen = () => { retry = 1000; };
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      const time = new Date().toLocaleTimeString();
+      if (msg.type === "welcome") setStatus(`Подключено как ${msg.username} (${msg.role}) — жду события`, "ok");
+      else if (msg.type === "notification") add(msg.title, msg.text, `${time} · ${msg.kind}`);
+      else if (msg.type === "error") setStatus("Ошибка: " + msg.detail, "bad");
+    };
+    ws.onclose = () => {
+      if (!creds) return;
+      setStatus(`Соединение потеряно, переподключение через ${retry / 1000} с...`, "bad");
+      setTimeout(start, retry);
+      retry = Math.min(retry * 2, 30000);
+    };
+  }
+
+  document.getElementById("login").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    creds = {username: f.get("username"), password: f.get("password")};
+    if (ws) { ws.onclose = null; ws.close(); }
+    list.innerHTML = "";
+    setStatus("Подключение...");
+    start();
+  });
+</script>
+</body>
+</html>

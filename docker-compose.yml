@@ -1,0 +1,15 @@
+name: kinoteka
+
+include:
+  - compose/infra.yml
+  - compose/app.yml
+  - compose/nginx.yml
+  - compose/tools.yml
+
+networks:
+  public:
+  private:
+
+volumes:
+  pgdata:
+  rabbitmqdata:
